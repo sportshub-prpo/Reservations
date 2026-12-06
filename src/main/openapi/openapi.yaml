@@ -1,0 +1,522 @@
+openapi: 3.0.3
+info:
+  title: SportHub Reservation Service
+  description: REST API for managing court and activity reservations.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/v1
+    description: Local development server
+tags:
+  - name: Reservations
+    description: Reservation management
+  - name: Availability
+    description: Court and activity availability
+security:
+  - bearerAuth: []
+
+paths:
+  /reservations:
+    post:
+      tags:
+        - Reservations
+      summary: Create a reservation
+      description: Creates a court or activity reservation for the authenticated user.
+      operationId: createReservation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationRequest'
+      responses:
+        '201':
+          description: Reservation successfully created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Court unavailable, activity full or duplicate activity reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /reservations/me:
+    get:
+      tags:
+        - Reservations
+      summary: Get current user's reservations
+      operationId: getMyReservations
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReservationType'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReservationStatus'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        '200':
+          description: List of user reservations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reservations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Reservation identifier
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      tags:
+        - Reservations
+      summary: Get reservation by ID
+      operationId: getReservation
+      responses:
+        '200':
+          description: Reservation successfully retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - Reservations
+      summary: Cancel a reservation
+      description: >
+        Cancels a reservation and releases the reserved court
+        time slot or activity spot. Cancelled reservations
+        remain stored for historical purposes.
+        Repeated cancellation of an already cancelled reservation
+        returns 204.
+      operationId: cancelReservation
+      responses:
+        '204':
+          description: Reservation successfully cancelled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    patch:
+      tags:
+        - Reservations
+      summary: Reschedule a court reservation
+      description: >
+        Changes the start and end time of an existing
+        court reservation. Activity reservations cannot
+        be rescheduled.
+      operationId: updateReservation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReservationRequest'
+      responses:
+        '200':
+          description: Reservation successfully updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /reservations/courts/{courtId}/availability:
+    get:
+      tags:
+        - Availability
+      summary: Get court availability
+      description: >
+        Returns available time intervals for a specific court
+        on the requested date in the facility's local time zone.
+        Availability considers facility opening hours,
+        existing reservations and scheduled activities.
+      operationId: getCourtAvailability
+      security: []
+      parameters:
+        - name: courtId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          example: '2026-12-10'
+      responses:
+        '200':
+          description: Court availability retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtAvailability'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /reservations/activities/{activityId}/availability:
+    get:
+      tags:
+        - Availability
+      summary: Get activity availability
+      description: Returns activity capacity and remaining participant spots.
+      operationId: getActivityAvailability
+      security: []
+      parameters:
+        - name: activityId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Activity availability retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityAvailability'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ReservationType:
+      type: string
+      enum:
+        - COURT
+        - ACTIVITY
+
+    ReservationStatus:
+      type: string
+      enum:
+        - CONFIRMED
+        - CANCELLED
+        - COMPLETED
+
+    ReservationRequest:
+      oneOf:
+        - $ref: '#/components/schemas/CourtReservationRequest'
+        - $ref: '#/components/schemas/ActivityReservationRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          COURT: '#/components/schemas/CourtReservationRequest'
+          ACTIVITY: '#/components/schemas/ActivityReservationRequest'
+
+    CourtReservationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - courtId
+        - startAt
+        - endAt
+      properties:
+        type:
+          type: string
+          enum:
+            - COURT
+        courtId:
+          type: integer
+          format: int64
+          minimum: 1
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+      example:
+        type: COURT
+        courtId: 12
+        startAt: '2026-12-10T14:00:00+01:00'
+        endAt: '2026-12-10T15:00:00+01:00'
+
+    ActivityReservationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - activityId
+      properties:
+        type:
+          type: string
+          enum:
+            - ACTIVITY
+        activityId:
+          type: integer
+          format: int64
+          minimum: 1
+      example:
+        type: ACTIVITY
+        activityId: 5
+
+    UpdateReservationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - startAt
+        - endAt
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+      example:
+        startAt: '2026-12-10T16:00:00+01:00'
+        endAt: '2026-12-10T17:00:00+01:00'
+
+    Reservation:
+      type: object
+      required:
+        - id
+        - userId
+        - type
+        - status
+        - startAt
+        - endAt
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        type:
+          $ref: '#/components/schemas/ReservationType'
+        courtId:
+          type: integer
+          format: int64
+          nullable: true
+        activityId:
+          type: integer
+          format: int64
+          nullable: true
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        createdAt:
+          type: string
+          format: date-time
+      example:
+        id: 1
+        userId: 7
+        type: COURT
+        courtId: 12
+        activityId: null
+        startAt: '2026-12-10T14:00:00+01:00'
+        endAt: '2026-12-10T15:00:00+01:00'
+        status: CONFIRMED
+        createdAt: '2026-12-06T10:00:00+01:00'
+
+    TimeSlot:
+      type: object
+      required:
+        - startAt
+        - endAt
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+
+    CourtAvailability:
+      type: object
+      required:
+        - courtId
+        - facilityId
+        - date
+        - availableSlots
+      properties:
+        courtId:
+          type: integer
+          format: int64
+        facilityId:
+          type: integer
+          format: int64
+        date:
+          type: string
+          format: date
+        availableSlots:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSlot'
+      example:
+        courtId: 12
+        facilityId: 3
+        date: '2026-12-10'
+        availableSlots:
+          - startAt: '2026-12-10T08:00:00+01:00'
+            endAt: '2026-12-10T10:00:00+01:00'
+          - startAt: '2026-12-10T14:00:00+01:00'
+            endAt: '2026-12-10T16:00:00+01:00'
+
+    ActivityAvailability:
+      type: object
+      required:
+        - activityId
+        - capacity
+        - reservedSpots
+        - availableSpots
+        - available
+      properties:
+        activityId:
+          type: integer
+          format: int64
+        capacity:
+          type: integer
+          minimum: 0
+        reservedSpots:
+          type: integer
+          minimum: 0
+        availableSpots:
+          type: integer
+          minimum: 0
+        available:
+          type: boolean
+      example:
+        activityId: 5
+        capacity: 20
+        reservedSpots: 14
+        availableSpots: 6
+        available: true
+
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - message
+      properties:
+        status:
+          type: integer
+        message:
+          type: string
+      example:
+        status: 409
+        message: The requested time slot is unavailable.
+
+  responses:
+    BadRequest:
+      description: Invalid request data
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Access to the reservation is denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Requested resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Request conflicts with the current resource state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: A required external service is temporarily unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
