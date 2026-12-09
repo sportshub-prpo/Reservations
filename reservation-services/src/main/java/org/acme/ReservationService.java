@@ -14,7 +14,7 @@ public class ReservationService {
     private final Map<Long, Reservation> reservations = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong(1);
 
-    // NEW: Mock scheduled activities
+    // mock
     private static final List<Long> SCHEDULED_ACTIVITY_IDS = List.of(1L, 2L);
 
     private boolean isSpaceAvailable(Long spaceId, LocalDateTime startAt, LocalDateTime endAt, Long excludedId) {
@@ -34,7 +34,7 @@ public class ReservationService {
                 }
             }
         }
-        // NEW: Check conflicts with scheduled activities
+
         for (Long activityId : SCHEDULED_ACTIVITY_IDS) {
             if (spaceId.equals(getActivitySpaceId(activityId))) {
                 if (startAt.isBefore(getActivityEndAt(activityId)) &&
@@ -71,9 +71,8 @@ public class ReservationService {
         if (startTime.isBefore(openingTime) || endTime.isAfter(closingTime)) {
             throw new ResourceNotFoundException("Reservation is outside opening hours");
         }
-        // CHANGED: Also check nanoseconds
-        if (startTime.getSecond() != 0 || endTime.getSecond() != 0 ||
-                startTime.getNano() != 0 || endTime.getNano() != 0) {
+
+        if (startTime.getSecond() != 0 || endTime.getSecond() != 0) {
             throw new ResourceNotFoundException("Reservation must use whole minutes");
         }
         int slotDuration = getSlotDurationMinutes(spaceId);
@@ -91,7 +90,7 @@ public class ReservationService {
         if (userId == null || userId <= 0 || spaceId == null || spaceId <= 0) {
             throw new ResourceNotFoundException("Invalid user or space ID");
         }
-        // CHANGED: Validate opening hours and slot duration
+
         validateSpaceTimeSlot(spaceId, startAt, endAt);
         if (!isSpaceAvailable(spaceId, startAt, endAt, null)) {
             throw new ReservationConflictException("Space is not available");
@@ -178,7 +177,7 @@ public class ReservationService {
         if(!reservation.getStartAt().isAfter(LocalDateTime.now())){
             throw new ReservationConflictException("Reservations that have already started cannot be updated");
         }
-        // CHANGED: Validate opening hours and slot duration
+
         validateSpaceTimeSlot(reservation.getSpaceId(), startAt, endAt);
         if (!isSpaceAvailable(reservation.getSpaceId(), startAt, endAt, id)) {
             throw new ReservationConflictException("Space is not available");
@@ -204,16 +203,16 @@ public class ReservationService {
                         activityId.equals(r.getActivityId()));
     }
 
-    // CHANGED: Only userId and activityId are required
+
     public synchronized Reservation createActivityReservation(Long userId, Long activityId) {
         if (userId == null || userId <= 0 || activityId == null || activityId <= 0) {
             throw new ResourceNotFoundException("Invalid reservation data");
         }
-        // NEW: Get activity information from mock methods
+
         int capacity = getActivityCapacity(activityId);
         LocalDateTime startAt = getActivityStartAt(activityId);
         LocalDateTime endAt = getActivityEndAt(activityId);
-        // NEW: Prevent registration after activity has started
+
         if (!startAt.isAfter(LocalDateTime.now())) {
             throw new ReservationConflictException("Activity has already started");
         }
@@ -237,7 +236,6 @@ public class ReservationService {
         return reservation;
     }
 
-    // CHANGED: Dynamic opening hours and slot duration
     public synchronized Map<String, Object> getSpaceAvailability(Long spaceId, LocalDate date) {
         if (spaceId == null || spaceId <= 0 || date == null) {
             throw new ResourceNotFoundException("Invalid space ID or date");
@@ -271,12 +269,12 @@ public class ReservationService {
         );
     }
 
-    // CHANGED: Capacity is no longer a parameter
+
     public synchronized Map<String, Object> getActivityAvailability(Long activityId) {
         if (activityId == null || activityId <= 0) {
             throw new ResourceNotFoundException("Invalid activity ID");
         }
-        // NEW: Get activity information
+
         int capacity = getActivityCapacity(activityId);
         LocalDateTime startAt = getActivityStartAt(activityId);
         long reservedSpots = countActivityReservations(activityId);
@@ -286,7 +284,6 @@ public class ReservationService {
                 "capacity", capacity,
                 "reservedSpots", reservedSpots,
                 "availableSpots", availableSpots,
-                // CHANGED: Activity must not have started
                 "available", availableSpots > 0 && startAt.isAfter(LocalDateTime.now())
         );
     }
@@ -301,7 +298,7 @@ public class ReservationService {
         }
     }
 
-    // MOCK FACILITY SERVICE METHODS
+    // mock
 
     private LocalTime getOpeningTime(Long spaceId, LocalDate date) {
         if (date.getDayOfWeek() == DayOfWeek.SATURDAY ||
@@ -329,9 +326,7 @@ public class ReservationService {
         return 60;
     }
 
-    // MOCK ACTIVITY SERVICE METHODS
 
-    // NEW: Get the space associated with an activity
     private Long getActivitySpaceId(Long activityId) {
         if (activityId == 1L) {
             return 1L;
@@ -342,7 +337,7 @@ public class ReservationService {
         throw new ResourceNotFoundException("Activity not found");
     }
 
-    // NEW: Get activity start time
+
     private LocalDateTime getActivityStartAt(Long activityId) {
         if (activityId == 1L) {
             return LocalDateTime.parse("2027-01-15T10:00:00");
@@ -353,7 +348,6 @@ public class ReservationService {
         throw new ResourceNotFoundException("Activity not found");
     }
 
-    // NEW: Get activity end time
     private LocalDateTime getActivityEndAt(Long activityId) {
         if (activityId == 1L) {
             return getActivityStartAt(activityId).plusHours(2);
@@ -361,7 +355,6 @@ public class ReservationService {
         return getActivityStartAt(activityId).plusHours(1);
     }
 
-    // NEW: Get activity capacity
     private int getActivityCapacity(Long activityId) {
         if (activityId == 1L) {
             return 20;
