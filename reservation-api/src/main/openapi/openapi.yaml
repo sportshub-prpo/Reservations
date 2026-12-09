@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SportHub Reservation Service
-  description: REST API for managing court and activity reservations.
+  description: REST API for managing space and activity reservations.
   version: 1.0.0
 servers:
   - url: http://localhost:8080/v1
@@ -10,7 +10,7 @@ tags:
   - name: Reservations
     description: Reservation management
   - name: Availability
-    description: Court and activity availability
+    description: Space and activity availability
 security:
   - bearerAuth: []
 
@@ -20,7 +20,7 @@ paths:
       tags:
         - Reservations
       summary: Create a reservation
-      description: Creates a court or activity reservation for the authenticated user.
+      description: Creates a space or activity reservation for the authenticated user.
       operationId: createReservation
       requestBody:
         required: true
@@ -42,7 +42,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Court unavailable, activity full or duplicate activity reservation
+          description: Space unavailable, activity full or duplicate activity reservation
           content:
             application/json:
               schema:
@@ -129,7 +129,7 @@ paths:
         - Reservations
       summary: Cancel a reservation
       description: >
-        Cancels a reservation and releases the reserved court
+        Cancels a reservation and releases the reserved space
         time slot or activity spot. Cancelled reservations
         remain stored for historical purposes.
         Repeated cancellation of an already cancelled reservation
@@ -149,10 +149,10 @@ paths:
     patch:
       tags:
         - Reservations
-      summary: Reschedule a court reservation
+      summary: Reschedule a space reservation
       description: >
         Changes the start and end time of an existing
-        court reservation. Activity reservations cannot
+        space reservation. Activity reservations cannot
         be rescheduled.
       operationId: updateReservation
       requestBody:
@@ -181,20 +181,20 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
-  /reservations/courts/{courtId}/availability:
+  /reservations/spaces/{spaceId}/availability:
     get:
       tags:
         - Availability
-      summary: Get court availability
+      summary: Get space availability
       description: >
-        Returns available time intervals for a specific court
+        Returns available time intervals for a specific space
         on the requested date in the facility's local time zone.
         Availability considers facility opening hours,
         existing reservations and scheduled activities.
-      operationId: getCourtAvailability
+      operationId: getSpaceAvailability
       security: []
       parameters:
-        - name: courtId
+        - name: spaceId
           in: path
           required: true
           schema:
@@ -210,11 +210,11 @@ paths:
           example: '2026-12-10'
       responses:
         '200':
-          description: Court availability retrieved
+          description: Space availability retrieved
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CourtAvailability'
+                $ref: '#/components/schemas/SpaceAvailability'
         '400':
           $ref: '#/components/responses/BadRequest'
         '404':
@@ -261,7 +261,7 @@ components:
     ReservationType:
       type: string
       enum:
-        - COURT
+        - SPACE
         - ACTIVITY
 
     ReservationStatus:
@@ -273,40 +273,40 @@ components:
 
     ReservationRequest:
       oneOf:
-        - $ref: '#/components/schemas/CourtReservationRequest'
+        - $ref: '#/components/schemas/SpaceReservationRequest'
         - $ref: '#/components/schemas/ActivityReservationRequest'
       discriminator:
         propertyName: type
         mapping:
-          COURT: '#/components/schemas/CourtReservationRequest'
+          SPACE: '#/components/schemas/SpaceReservationRequest'
           ACTIVITY: '#/components/schemas/ActivityReservationRequest'
 
-    CourtReservationRequest:
+    SpaceReservationRequest:
       type: object
       additionalProperties: false
       required:
         - type
-        - courtId
+        - spaceId
         - startAt
         - endAt
       properties:
         type:
           type: string
           enum:
-            - COURT
-        courtId:
+            - SPACE
+        spaceId:
           type: integer
           format: int64
           minimum: 1
         startAt:
           type: string
-          format: date-time
+          format: date-time-local
         endAt:
           type: string
-          format: date-time
+          format: date-time-local
       example:
-        type: COURT
-        courtId: 12
+        type: SPACE
+        spaceId: 12
         startAt: '2026-12-10T14:00:00+01:00'
         endAt: '2026-12-10T15:00:00+01:00'
 
@@ -338,10 +338,10 @@ components:
       properties:
         startAt:
           type: string
-          format: date-time
+          format: date-time-local
         endAt:
           type: string
-          format: date-time
+          format: date-time-local
       example:
         startAt: '2026-12-10T16:00:00+01:00'
         endAt: '2026-12-10T17:00:00+01:00'
@@ -365,7 +365,7 @@ components:
           format: int64
         type:
           $ref: '#/components/schemas/ReservationType'
-        courtId:
+        spaceId:
           type: integer
           format: int64
           nullable: true
@@ -375,20 +375,20 @@ components:
           nullable: true
         startAt:
           type: string
-          format: date-time
+          format: date-time-local
         endAt:
           type: string
-          format: date-time
+          format: date-time-local
         status:
           $ref: '#/components/schemas/ReservationStatus'
         createdAt:
           type: string
-          format: date-time
+          format: date-time-local
       example:
         id: 1
         userId: 7
-        type: COURT
-        courtId: 12
+        type: SPACE
+        spaceId: 12
         activityId: null
         startAt: '2026-12-10T14:00:00+01:00'
         endAt: '2026-12-10T15:00:00+01:00'
@@ -403,20 +403,20 @@ components:
       properties:
         startAt:
           type: string
-          format: date-time
+          format: date-time-local
         endAt:
           type: string
-          format: date-time
+          format: date-time-local
 
-    CourtAvailability:
+    SpaceAvailability:
       type: object
       required:
-        - courtId
+        - spaceId
         - facilityId
         - date
         - availableSlots
       properties:
-        courtId:
+        spaceId:
           type: integer
           format: int64
         facilityId:
@@ -430,7 +430,7 @@ components:
           items:
             $ref: '#/components/schemas/TimeSlot'
       example:
-        courtId: 12
+        spaceId: 12
         facilityId: 3
         date: '2026-12-10'
         availableSlots:
