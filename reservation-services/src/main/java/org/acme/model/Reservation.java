@@ -1,15 +1,15 @@
 package org.acme.model;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 public class Reservation {
     private Long id;
     private Long userId;
-    private Long courtId;
+    private Long spaceId;
     private Long activityId;
     private ReservationType type;
     private ReservationStatus status;
-    private OffsetDateTime startAt;
-    private OffsetDateTime endAt;
-    private OffsetDateTime createdAt;
+    private LocalDateTime startAt;
+    private LocalDateTime endAt;
+    private LocalDateTime createdAt;
 
 
     public ReservationType getType() {
@@ -20,8 +20,8 @@ public class Reservation {
         return status;
     }
 
-    public Long getCourtId() {
-        return courtId;
+    public Long getSpaceId() {
+        return spaceId;
     }
 
     public void setId(Long id) {
@@ -32,8 +32,8 @@ public class Reservation {
         this.userId = userId;
     }
 
-    public void setCourtId(Long courtId) {
-        this.courtId = courtId;
+    public void setSpaceId(Long spaceId) {
+        this.spaceId = spaceId;
     }
 
     public void setActivityId(Long activityId) {
@@ -48,15 +48,15 @@ public class Reservation {
         this.status = status;
     }
 
-    public void setStartAt(OffsetDateTime startAt) {
+    public void setStartAt(LocalDateTime startAt) {
         this.startAt = startAt;
     }
 
-    public void setEndAt(OffsetDateTime endAt) {
+    public void setEndAt(LocalDateTime endAt) {
         this.endAt = endAt;
     }
 
-    public OffsetDateTime getCreatedAt() {
+    public LocalDateTime getCreatedAt() {
         return createdAt;
     }
 
@@ -64,15 +64,15 @@ public class Reservation {
         return id;
     }
 
-    public void setCreatedAt(OffsetDateTime createdAt) {
+    public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
 
-    public OffsetDateTime getEndAt() {
+    public LocalDateTime getEndAt() {
         return endAt;
     }
 
-    public OffsetDateTime getStartAt() {
+    public LocalDateTime getStartAt() {
         return startAt;
     }
 
