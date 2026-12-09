@@ -3,11 +3,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import org.acme.model.Reservation;
 import org.acme.model.ReservationType;
 import org.acme.model.ReservationStatus;
+
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.NoSuchElementException;
+import java.time.ZoneId;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -25,10 +25,13 @@ public class ReservationService {
                 continue;
             }
 
-            if(reservation.getType() == ReservationType.COURT &&
-               reservation.getStatus() == ReservationStatus.CONFIRMED &&
-               courtId.equals(reservation.getCourtId())){
-                return false;
+            if (reservation.getType() == ReservationType.COURT &&
+                    reservation.getStatus() == ReservationStatus.CONFIRMED &&
+                    courtId.equals(reservation.getCourtId())) {
+                if (startAt.isBefore(reservation.getEndAt()) &&
+                        endAt.isAfter(reservation.getStartAt())) {
+                    return false;
+                }
             }
         }
 
@@ -172,5 +175,51 @@ public class ReservationService {
         reservation.setCreatedAt(OffsetDateTime.now());
         reservations.put(reservation.getId(), reservation);
         return reservation;
+    }
+
+    public synchronized Map<String, Object> getCourtAvailability(Long courtId, LocalDate date) {
+        if (courtId == null || courtId <= 0 || date == null) {
+            throw new IllegalArgumentException("Invalid court ID or date");
+        }
+        ZoneId zone = ZoneId.of("Europe/Ljubljana");
+        if (date.isBefore(LocalDate.now(zone))) {
+            throw new IllegalArgumentException("Date cannot be in the past");
+        }
+        List<Map<String, OffsetDateTime>> availableSlots = new ArrayList<>();
+
+        for (int hour = 8; hour < 22; hour++) {
+
+            OffsetDateTime startAt = date.atTime(hour, 0).atZone(zone).toOffsetDateTime();
+            OffsetDateTime endAt = startAt.plusHours(1);
+
+            if (!startAt.isBefore(OffsetDateTime.now()) &&
+                    isCourtAvailable(courtId, startAt, endAt, null)) {
+                availableSlots.add(Map.of(
+                        "startAt", startAt,
+                        "endAt", endAt
+                ));
+            }
+        }
+        return Map.of(
+                "courtId", courtId,
+                "facilityId", 1L,
+                "date", date,
+                "availableSlots", availableSlots
+        );
+    }
+
+    public synchronized Map<String, Object> getActivityAvailability(Long activityId, int capacity) {
+        if (activityId == null || activityId <= 0 || capacity <= 0) {
+            throw new IllegalArgumentException("Invalid activity data");
+        }
+        long reservedSpots = countActivityReservations(activityId);
+        long availableSpots = Math.max(0, capacity - reservedSpots);
+        return Map.of(
+                "activityId", activityId,
+                "capacity", capacity,
+                "reservedSpots", reservedSpots,
+                "availableSpots", availableSpots,
+                "available", availableSpots > 0
+        );
     }
 }
