@@ -10,7 +10,6 @@ import sporthub.reservations.api.dto.ActivityReservationRequest;
 import sporthub.reservations.api.generated.ReservationsApi;
 import org.acme.model.Reservation;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 
 
 
@@ -19,8 +18,7 @@ public class ReservationResource implements ReservationsApi {
     @Inject
     ReservationService reservationService;
     private static final Long USER_ID = 1L;
-    private static final int CAPACITY = 20;
-    private static final OffsetDateTime ACTIVITY_START = OffsetDateTime.now().plusDays(1);
+
 
 
     @Override
