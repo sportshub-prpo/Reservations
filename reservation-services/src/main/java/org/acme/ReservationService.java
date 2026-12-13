@@ -58,7 +58,7 @@ public class ReservationService {
             throw new ResourceNotFoundException("Start and end times are required");
         }
         if (!startAt.isBefore(endAt)) {
-            throw new ResourceNotFoundException("End time must be after start time");
+            throw new InvalidReservationException("End time must be after start time");
         }
         if (startAt.isBefore(LocalDateTime.now())) {
             throw new ResourceNotFoundException("Cannot reserve a time slot in the past");
@@ -76,7 +76,7 @@ public class ReservationService {
         LocalTime startTime = startAt.toLocalTime();
         LocalTime endTime = endAt.toLocalTime();
         if (startTime.isBefore(openingTime) || endTime.isAfter(closingTime)) {
-            throw new ResourceNotFoundException("Reservation is outside opening hours");
+            throw new InvalidReservationException("Reservation is outside opening hours");
         }
 
         if (startTime.getSecond() != 0 || endTime.getSecond() != 0) {
@@ -249,7 +249,7 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid space ID or date");
         }
         if (date.isBefore(LocalDate.now())) {
-            throw new ResourceNotFoundException("Date cannot be in the past");
+            throw new InvalidReservationException("Date cannot be in the past");
         }
         LocalTime openingTime = spaceService.getOpeningTime(spaceId, date);
         LocalTime closingTime = spaceService.getClosingTime(spaceId, date);

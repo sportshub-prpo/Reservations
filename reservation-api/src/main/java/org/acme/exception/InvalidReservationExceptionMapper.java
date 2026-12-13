@@ -11,7 +11,7 @@ public class InvalidReservationExceptionMapper implements ExceptionMapper<Invali
     @Override
     public Response toResponse(InvalidReservationException e) {
         ErrorResponse error = new ErrorResponse();
-        error.setStatus(404);
+        error.setStatus(400);
         error.setMessage(e.getMessage());
         return Response.status(Response.Status.BAD_REQUEST)
                 .type("application/json")
