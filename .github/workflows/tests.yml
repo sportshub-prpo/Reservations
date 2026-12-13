@@ -18,7 +18,10 @@ jobs:
           java-version: 25
           cache: maven
       - name: Run tests
-        run: mvn -B verify
+        run: bash mvnw -B clean verify
+      - name: Find test reports
+        if: always()
+        run: find . -name "TEST-*.xml"
       - name: Publish test results
         if: always()
         uses: EnricoMi/publish-unit-test-result-action@v2
