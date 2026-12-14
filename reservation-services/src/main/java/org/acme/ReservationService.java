@@ -1,24 +1,31 @@
 package org.acme;
-import jakarta.enterprise.context.ApplicationScoped;
 import org.acme.model.Reservation;
+
+
+import jakarta.inject.Inject;
+import jakarta.enterprise.context.ApplicationScoped;
 import org.acme.model.ReservationType;
 import org.acme.model.ReservationStatus;
 import java.time.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+
 import org.acme.exception.custom.*;
 
 @ApplicationScoped
 public class ReservationService {
-    private final Map<Long, Reservation> reservations = new ConcurrentHashMap<>();
-    private final AtomicLong nextId = new AtomicLong(1);
 
-    // mock
-    private static final List<Long> SCHEDULED_ACTIVITY_IDS = List.of(1L, 2L);
+
+    @Inject
+    ReservationPersistenceService persistence;
+
+    @Inject
+    SpaceService spaceService;
+
+    @Inject
+    ActivityService activityService;
 
     private boolean isSpaceAvailable(Long spaceId, LocalDateTime startAt, LocalDateTime endAt, Long excludedId) {
-        for (Reservation reservation : reservations.values()) {
+        for (Reservation reservation : persistence.findAll()) {
 
             if (reservation.getId().equals(excludedId)) {
                 continue;
@@ -35,10 +42,10 @@ public class ReservationService {
             }
         }
 
-        for (Long activityId : SCHEDULED_ACTIVITY_IDS) {
-            if (spaceId.equals(getActivitySpaceId(activityId))) {
-                if (startAt.isBefore(getActivityEndAt(activityId)) &&
-                        endAt.isAfter(getActivityStartAt(activityId))) {
+        for (Long activityId : activityService.getScheduledActivityIds()) {
+            if (spaceId.equals(activityService.getActivitySpaceId(activityId))) {
+                if (startAt.isBefore(activityService.getActivityEndAt(activityId)) &&
+                        endAt.isAfter(activityService.getActivityStartAt(activityId))) {
                     return false;
                 }
             }
@@ -51,7 +58,7 @@ public class ReservationService {
             throw new ResourceNotFoundException("Start and end times are required");
         }
         if (!startAt.isBefore(endAt)) {
-            throw new ResourceNotFoundException("End time must be after start time");
+            throw new InvalidReservationException("End time must be after start time");
         }
         if (startAt.isBefore(LocalDateTime.now())) {
             throw new ResourceNotFoundException("Cannot reserve a time slot in the past");
@@ -64,18 +71,18 @@ public class ReservationService {
         if (!date.equals(endAt.toLocalDate())) {
             throw new ResourceNotFoundException("Reservation must start and end on the same day");
         }
-        LocalTime openingTime = getOpeningTime(spaceId, date);
-        LocalTime closingTime = getClosingTime(spaceId, date);
+        LocalTime openingTime = spaceService.getOpeningTime(spaceId, date);
+        LocalTime closingTime = spaceService.getClosingTime(spaceId, date);
         LocalTime startTime = startAt.toLocalTime();
         LocalTime endTime = endAt.toLocalTime();
         if (startTime.isBefore(openingTime) || endTime.isAfter(closingTime)) {
-            throw new ResourceNotFoundException("Reservation is outside opening hours");
+            throw new InvalidReservationException("Reservation is outside opening hours");
         }
 
         if (startTime.getSecond() != 0 || endTime.getSecond() != 0) {
             throw new ResourceNotFoundException("Reservation must use whole minutes");
         }
-        int slotDuration = getSlotDurationMinutes(spaceId);
+        int slotDuration = spaceService.getSlotDurationMinutes(spaceId);
         long minutesFromOpening = Duration.between(openingTime, startTime).toMinutes();
         long reservationDuration = Duration.between(startAt, endAt).toMinutes();
         if (minutesFromOpening % slotDuration != 0) {
@@ -96,7 +103,6 @@ public class ReservationService {
             throw new ReservationConflictException("Space is not available");
         }
         Reservation reservation = new Reservation();
-        reservation.setId(nextId.getAndIncrement());
         reservation.setUserId(userId);
         reservation.setSpaceId(spaceId);
         reservation.setType(ReservationType.SPACE);
@@ -104,8 +110,7 @@ public class ReservationService {
         reservation.setStartAt(startAt);
         reservation.setEndAt(endAt);
         reservation.setCreatedAt(LocalDateTime.now());
-        reservations.put(reservation.getId(), reservation);
-        return reservation;
+        return persistence.save(reservation);
     }
 
     public synchronized Reservation getReservation(Long id,Long userId) {
@@ -117,11 +122,7 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid user ID");
         }
 
-        Reservation reservation = reservations.get(id);
-
-        if (reservation == null) {
-            throw new ResourceNotFoundException("Reservation not found");
-        }
+        Reservation reservation = persistence.findById(id).orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
 
         if (!userId.equals(reservation.getUserId())) {
             throw new ResourceNotFoundException("Reservation not found");
@@ -142,7 +143,7 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid pagination parameters");
         }
         updateReservationStatuses();
-        return reservations.values().stream()
+        return persistence.findAll().stream()
                 .filter(r -> userId.equals(r.getUserId()))
                 .filter(r -> type == null || r.getType() == type)
                 .filter(r -> status == null || r.getStatus() == status)
@@ -164,6 +165,10 @@ public class ReservationService {
             throw new ReservationConflictException("Reservations that have already started cannot be cancelled");
         }
         reservation.setStatus(ReservationStatus.CANCELLED);
+
+        if (!persistence.update(reservation)) {
+            throw new ResourceNotFoundException("Reservation not found");
+        }
     }
 
     public synchronized Reservation updateReservation(Long id, LocalDateTime startAt, LocalDateTime endAt,Long userId) {
@@ -184,11 +189,16 @@ public class ReservationService {
         }
         reservation.setStartAt(startAt);
         reservation.setEndAt(endAt);
+
+        if (!persistence.update(reservation)) {
+            throw new ResourceNotFoundException("Reservation not found");
+        }
+
         return reservation;
     }
 
     private long countActivityReservations(Long activityId) {
-        return reservations.values().stream()
+        return persistence.findAll().stream()
                 .filter(r -> r.getType() == ReservationType.ACTIVITY)
                 .filter(r -> r.getStatus() == ReservationStatus.CONFIRMED)
                 .filter(r -> activityId.equals(r.getActivityId()))
@@ -196,7 +206,7 @@ public class ReservationService {
     }
 
     private boolean hasActivityReservation(Long userId, Long activityId) {
-        return reservations.values().stream()
+        return persistence.findAll().stream()
                 .anyMatch(r -> r.getType() == ReservationType.ACTIVITY &&
                         r.getStatus() == ReservationStatus.CONFIRMED &&
                         userId.equals(r.getUserId()) &&
@@ -209,9 +219,9 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid reservation data");
         }
 
-        int capacity = getActivityCapacity(activityId);
-        LocalDateTime startAt = getActivityStartAt(activityId);
-        LocalDateTime endAt = getActivityEndAt(activityId);
+        int capacity = activityService.getActivityCapacity(activityId);
+        LocalDateTime startAt = activityService.getActivityStartAt(activityId);
+        LocalDateTime endAt = activityService.getActivityEndAt(activityId);
 
         if (!startAt.isAfter(LocalDateTime.now())) {
             throw new ReservationConflictException("Activity has already started");
@@ -224,7 +234,6 @@ public class ReservationService {
             throw new ReservationConflictException("Activity is full");
         }
         Reservation reservation = new Reservation();
-        reservation.setId(nextId.getAndIncrement());
         reservation.setUserId(userId);
         reservation.setActivityId(activityId);
         reservation.setType(ReservationType.ACTIVITY);
@@ -232,8 +241,7 @@ public class ReservationService {
         reservation.setStartAt(startAt);
         reservation.setEndAt(endAt);
         reservation.setCreatedAt(LocalDateTime.now());
-        reservations.put(reservation.getId(), reservation);
-        return reservation;
+        return persistence.save(reservation);
     }
 
     public synchronized Map<String, Object> getSpaceAvailability(Long spaceId, LocalDate date) {
@@ -241,11 +249,11 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid space ID or date");
         }
         if (date.isBefore(LocalDate.now())) {
-            throw new ResourceNotFoundException("Date cannot be in the past");
+            throw new InvalidReservationException("Date cannot be in the past");
         }
-        LocalTime openingTime = getOpeningTime(spaceId, date);
-        LocalTime closingTime = getClosingTime(spaceId, date);
-        int slotDuration = getSlotDurationMinutes(spaceId);
+        LocalTime openingTime = spaceService.getOpeningTime(spaceId, date);
+        LocalTime closingTime = spaceService.getClosingTime(spaceId, date);
+        int slotDuration = spaceService.getSlotDurationMinutes(spaceId);
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime startAt = date.atTime(openingTime);
         LocalDateTime closingAt = date.atTime(closingTime);
@@ -275,8 +283,8 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid activity ID");
         }
 
-        int capacity = getActivityCapacity(activityId);
-        LocalDateTime startAt = getActivityStartAt(activityId);
+        int capacity = activityService.getActivityCapacity(activityId);
+        LocalDateTime startAt = activityService.getActivityStartAt(activityId);
         long reservedSpots = countActivityReservations(activityId);
         long availableSpots = Math.max(0, capacity - reservedSpots);
         return Map.of(
@@ -290,78 +298,16 @@ public class ReservationService {
 
     private void updateReservationStatuses() {
         LocalDateTime now = LocalDateTime.now();
-        for (Reservation reservation : reservations.values()) {
+        for (Reservation reservation : persistence.findAll()) {
             if (reservation.getStatus() == ReservationStatus.CONFIRMED &&
                     !reservation.getEndAt().isAfter(now)) {
                 reservation.setStatus(ReservationStatus.COMPLETED);
+                if (!persistence.update(reservation)) {
+                    throw new ResourceNotFoundException("Reservation not found");
+                }
             }
         }
     }
 
-    // mock
 
-    private LocalTime getOpeningTime(Long spaceId, LocalDate date) {
-        if (date.getDayOfWeek() == DayOfWeek.SATURDAY ||
-                date.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            return LocalTime.of(9, 0);
-        }
-        return LocalTime.of(8, 0);
-    }
-
-    private LocalTime getClosingTime(Long spaceId, LocalDate date) {
-        if (date.getDayOfWeek() == DayOfWeek.SATURDAY ||
-                date.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            return LocalTime.of(20, 0);
-        }
-        return LocalTime.of(22, 0);
-    }
-
-    private int getSlotDurationMinutes(Long spaceId) {
-        if (spaceId == 2L) {
-            return 30;
-        }
-        if (spaceId == 3L) {
-            return 90;
-        }
-        return 60;
-    }
-
-
-    private Long getActivitySpaceId(Long activityId) {
-        if (activityId == 1L) {
-            return 1L;
-        }
-        if (activityId == 2L) {
-            return null;
-        }
-        throw new ResourceNotFoundException("Activity not found");
-    }
-
-
-    private LocalDateTime getActivityStartAt(Long activityId) {
-        if (activityId == 1L) {
-            return LocalDateTime.parse("2027-01-15T10:00:00");
-        }
-        if (activityId == 2L) {
-            return LocalDateTime.parse("2027-01-15T14:00:00");
-        }
-        throw new ResourceNotFoundException("Activity not found");
-    }
-
-    private LocalDateTime getActivityEndAt(Long activityId) {
-        if (activityId == 1L) {
-            return getActivityStartAt(activityId).plusHours(2);
-        }
-        return getActivityStartAt(activityId).plusHours(1);
-    }
-
-    private int getActivityCapacity(Long activityId) {
-        if (activityId == 1L) {
-            return 20;
-        }
-        if (activityId == 2L) {
-            return 30;
-        }
-        throw new ResourceNotFoundException("Activity not found");
-    }
 }

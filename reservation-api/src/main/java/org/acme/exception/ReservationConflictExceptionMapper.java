@@ -13,7 +13,7 @@ public class ReservationConflictExceptionMapper implements ExceptionMapper<Reser
     @Override
     public Response toResponse(ReservationConflictException e){
         ErrorResponse error = new ErrorResponse();
-        error.setStatus(404);
+        error.setStatus(409);
         error.setMessage(e.getMessage());
         return Response.status(Response.Status.CONFLICT)
                 .type("application/json")
