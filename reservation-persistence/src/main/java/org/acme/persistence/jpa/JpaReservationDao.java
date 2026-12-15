@@ -12,6 +12,7 @@ public class JpaReservationDao implements ReservationDao {
 
     @Inject
     ReservationRepository repository;
+
     @Override
     @Transactional
     public Reservation save(Reservation reservation) {
@@ -25,6 +26,30 @@ public class JpaReservationDao implements ReservationDao {
     public Optional<Reservation> findById(Long id) {
         return repository.findByIdOptional(id)
                 .map(ReservationMapper::toDomain);
+    }
+
+    @Override
+    public List<Reservation> findByUserId(Long userId){
+        return repository.list("userId", userId)
+                .stream()
+                .map(ReservationMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<Reservation> findBySpaceId(Long spaceId){
+        return repository.list("spaceId",spaceId)
+                .stream()
+                .map(ReservationMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<Reservation> findByActivityId(Long activityId){
+        return repository.list("activityId",activityId)
+                .stream()
+                .map(ReservationMapper::toDomain)
+                .toList();
     }
 
     @Override

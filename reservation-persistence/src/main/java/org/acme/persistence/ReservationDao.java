@@ -12,4 +12,10 @@ public interface ReservationDao {
     List<Reservation> findAll();
 
     boolean update(Reservation reservation);
+
+    List<Reservation> findByUserId(Long userId);
+
+    List<Reservation> findBySpaceId(Long spaceId);
+
+    List<Reservation> findByActivityId(Long activityId);
 }

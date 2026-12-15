@@ -10,6 +10,7 @@ import java.util.*;
 
 import org.acme.exception.custom.*;
 import org.acme.persistence.ReservationDao;
+import jakarta.transaction.Transactional;
 
 @ApplicationScoped
 public class ReservationService {
@@ -25,15 +26,14 @@ public class ReservationService {
     ActivityService activityService;
 
     private boolean isSpaceAvailable(Long spaceId, LocalDateTime startAt, LocalDateTime endAt, Long excludedId) {
-        for (Reservation reservation : persistence.findAll()) {
+        for (Reservation reservation : persistence.findBySpaceId(spaceId)) {
 
             if (reservation.getId().equals(excludedId)) {
                 continue;
             }
 
             if (reservation.getType() == ReservationType.SPACE &&
-                    reservation.getStatus() == ReservationStatus.CONFIRMED &&
-                    spaceId.equals(reservation.getSpaceId())) {
+                    reservation.getStatus() == ReservationStatus.CONFIRMED) {
 
                 if (startAt.isBefore(reservation.getEndAt()) &&
                         endAt.isAfter(reservation.getStartAt())) {
@@ -93,6 +93,8 @@ public class ReservationService {
         }
     }
 
+
+    @Transactional
     public synchronized Reservation createSpaceReservation(Long userId, Long spaceId, LocalDateTime startAt, LocalDateTime endAt) {
         if (userId == null || userId <= 0 || spaceId == null || spaceId <= 0) {
             throw new ResourceNotFoundException("Invalid user or space ID");
@@ -113,6 +115,7 @@ public class ReservationService {
         return persistence.save(reservation);
     }
 
+    @Transactional
     public synchronized Reservation getReservation(Long id,Long userId) {
         if (id == null || id <= 0) {
             throw new ResourceNotFoundException("Invalid reservation ID");
@@ -128,11 +131,18 @@ public class ReservationService {
             throw new ResourceNotFoundException("Reservation not found");
         }
 
-        updateReservationStatuses();
+        if (reservation.getStatus() == ReservationStatus.CONFIRMED &&
+                !reservation.getEndAt().isAfter(LocalDateTime.now())) {
+            reservation.setStatus(ReservationStatus.COMPLETED);
+            if (!persistence.update(reservation)) {
+                throw new ResourceNotFoundException("Reservation not found");
+            }
+        }
 
         return reservation;
     }
 
+    @Transactional
     public synchronized List<Reservation> getMyReservations(Long userId, ReservationType type, ReservationStatus status, Integer limit, Integer offset) {
         if (userId == null || userId <= 0) {
             throw new ResourceNotFoundException("Invalid user ID");
@@ -143,8 +153,7 @@ public class ReservationService {
             throw new ResourceNotFoundException("Invalid pagination parameters");
         }
         updateReservationStatuses();
-        return persistence.findAll().stream()
-                .filter(r -> userId.equals(r.getUserId()))
+        return persistence.findByUserId(userId).stream()
                 .filter(r -> type == null || r.getType() == type)
                 .filter(r -> status == null || r.getStatus() == status)
                 .sorted(Comparator.comparing(Reservation::getId))
@@ -153,6 +162,7 @@ public class ReservationService {
                 .toList();
     }
 
+    @Transactional
     public synchronized void cancelReservation(Long id,Long userId) {
         Reservation reservation = getReservation(id,userId);
         if (reservation.getStatus() == ReservationStatus.CANCELLED) {
@@ -171,6 +181,7 @@ public class ReservationService {
         }
     }
 
+    @Transactional
     public synchronized Reservation updateReservation(Long id, LocalDateTime startAt, LocalDateTime endAt,Long userId) {
         Reservation reservation = getReservation(id,userId);
         if (reservation.getType() != ReservationType.SPACE) {
@@ -198,22 +209,19 @@ public class ReservationService {
     }
 
     private long countActivityReservations(Long activityId) {
-        return persistence.findAll().stream()
-                .filter(r -> r.getType() == ReservationType.ACTIVITY)
+        return persistence.findByActivityId(activityId).stream()
                 .filter(r -> r.getStatus() == ReservationStatus.CONFIRMED)
-                .filter(r -> activityId.equals(r.getActivityId()))
                 .count();
     }
 
     private boolean hasActivityReservation(Long userId, Long activityId) {
-        return persistence.findAll().stream()
+        return persistence.findByActivityId(activityId).stream()
                 .anyMatch(r -> r.getType() == ReservationType.ACTIVITY &&
                         r.getStatus() == ReservationStatus.CONFIRMED &&
-                        userId.equals(r.getUserId()) &&
-                        activityId.equals(r.getActivityId()));
+                        userId.equals(r.getUserId()));
     }
 
-
+    @Transactional
     public synchronized Reservation createActivityReservation(Long userId, Long activityId) {
         if (userId == null || userId <= 0 || activityId == null || activityId <= 0) {
             throw new ResourceNotFoundException("Invalid reservation data");
@@ -253,11 +261,14 @@ public class ReservationService {
         }
         LocalTime openingTime = spaceService.getOpeningTime(spaceId, date);
         LocalTime closingTime = spaceService.getClosingTime(spaceId, date);
+
         int slotDuration = spaceService.getSlotDurationMinutes(spaceId);
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime startAt = date.atTime(openingTime);
         LocalDateTime closingAt = date.atTime(closingTime);
         List<Map<String, LocalDateTime>> availableSlots = new ArrayList<>();
+
+
         while (!startAt.plusMinutes(slotDuration).isAfter(closingAt)) {
             LocalDateTime endAt = startAt.plusMinutes(slotDuration);
             if (!startAt.isBefore(now) &&
