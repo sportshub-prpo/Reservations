@@ -9,11 +9,11 @@
             <column name="id" type="BIGINT" autoIncrement="true">
                 <constraints primaryKey="true" nullable="false"/>
             </column>
-            <column name="user_id" type="INT">
+            <column name="user_id" type="BIGINT">
                 <constraints nullable="false"/>
             </column>
-            <column name="space_id" type="INT"/>
-            <column name="activity_id" type="INT"/>
+            <column name="space_id" type="BIGINT"/>
+            <column name="activity_id" type="BIGINT"/>
             <column name="type" type="VARCHAR(20)">
                 <constraints nullable="false"/>
             </column>
