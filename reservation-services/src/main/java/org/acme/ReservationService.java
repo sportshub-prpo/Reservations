@@ -1,7 +1,6 @@
 package org.acme;
 import org.acme.model.Reservation;
 
-
 import jakarta.inject.Inject;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.acme.model.ReservationType;
@@ -10,13 +9,14 @@ import java.time.*;
 import java.util.*;
 
 import org.acme.exception.custom.*;
+import org.acme.persistence.ReservationDao;
 
 @ApplicationScoped
 public class ReservationService {
 
 
     @Inject
-    ReservationPersistenceService persistence;
+    ReservationDao persistence;
 
     @Inject
     SpaceService spaceService;

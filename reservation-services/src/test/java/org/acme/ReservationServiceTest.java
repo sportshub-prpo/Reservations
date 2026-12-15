@@ -15,6 +15,7 @@ import org.acme.model.ReservationType;
 import org.acme.model.ReservationStatus;
 import org.acme.exception.custom.ResourceNotFoundException;
 import org.acme.exception.custom.ReservationConflictException;
+import org.acme.persistence.ReservationDao;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -25,7 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 public class ReservationServiceTest {
 
     @Mock
-    ReservationPersistenceService persistence;
+    ReservationDao persistence;
 
     @Mock
     SpaceService spaceService;
