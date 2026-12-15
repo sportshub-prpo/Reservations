@@ -1,308 +1,92 @@
-# SportHub - Reservation Service
-
-## Overview
-
-The Reservation Service is a microservice responsible for managing court and activity reservations within the SportHub platform.
-
-The service supports:
-- Court reservations for specific time slots.
-- Activity reservations with limited participant capacity.
-- Reservation cancellation and rescheduling.
-- Court and activity availability checks.
-- Retrieval of user reservations.
-- Prevention of overlapping court reservations.
-- Prevention of activity overbooking.
-
-## REST API
-
-Base path: `/v1`
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/v1/reservations` | Create a court or activity reservation |
-| GET | `/v1/reservations/{id}` | Retrieve a reservation by ID |
-| GET | `/v1/reservations/me` | Retrieve current user's reservations |
-| DELETE | `/v1/reservations/{id}` | Cancel a reservation |
-| PATCH | `/v1/reservations/{id}` | Reschedule a court reservation |
-| GET | `/v1/reservations/courts/{courtId}/availability` | Retrieve available court time slots |
-| GET | `/v1/reservations/activities/{activityId}/availability` | Retrieve remaining activity capacity |
-
-## 1. Create a reservation
-
-**POST** `/v1/reservations`
-
-### Court reservation
-
-```json
-{
-  "type": "COURT",
-  "courtId": 12,
-  "startAt": "2026-12-10T14:00:00+01:00",
-  "endAt": "2026-12-10T15:00:00+01:00"
-}
-```
-
-### Activity reservation
-
-```json
-{
-  "type": "ACTIVITY",
-  "activityId": 5
-}
-```
-
-The user ID is obtained from the authentication token.
-
-For activity reservations, the start and end times are determined by the scheduled activity.
-
-### Response codes
-
-- `201 Created` - Reservation successfully created.
-- `400 Bad Request` - Invalid reservation data.
-- `401 Unauthorized` - Authentication required.
-- `404 Not Found` - Court or activity does not exist.
-- `409 Conflict` - Court is unavailable or activity is full.
-
-## 2. Retrieve a reservation
-
-**GET** `/v1/reservations/{id}`
-
-### Example response
-
-```json
-{
-  "id": 1,
-  "userId": 7,
-  "type": "COURT",
-  "courtId": 12,
-  "activityId": null,
-  "startAt": "2026-12-10T14:00:00+01:00",
-  "endAt": "2026-12-10T15:00:00+01:00",
-  "status": "CONFIRMED"
-}
-```
-
-### Response codes
-
-- `200 OK` - Reservation retrieved.
-- `401 Unauthorized` - Authentication required.
-- `403 Forbidden` - Access denied.
-- `404 Not Found` - Reservation does not exist.
-
-## 3. Retrieve my reservations
-
-**GET** `/v1/reservations/me`
-
-### Optional query parameters
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| type | String | COURT or ACTIVITY |
-| status | String | Filter by reservation status |
-| limit | Integer | Maximum number of results |
-| offset | Integer | Pagination offset |
-
-### Example
-
-```http
-GET /v1/reservations/me?type=COURT&status=CONFIRMED&limit=10
-```
-
-### Response codes
-
-- `200 OK` - Reservations retrieved.
-- `400 Bad Request` - Invalid query parameters.
-- `401 Unauthorized` - Authentication required.
-
-## 4. Cancel a reservation
-
-**DELETE** `/v1/reservations/{id}`
-
-Cancels an existing reservation and releases the reserved court time slot or activity capacity.
-
-Cancelled reservations remain stored for historical purposes.
-
-### Response codes
-
-- `204 No Content` - Reservation successfully cancelled.
-- `401 Unauthorized` - Authentication required.
-- `403 Forbidden` - Access denied.
-- `404 Not Found` - Reservation does not exist.
-- `409 Conflict` - Reservation cannot be cancelled.
-
-## 5. Reschedule a reservation
-
-**PATCH** `/v1/reservations/{id}`
-
-Updates the time slot of an existing court reservation.
-
-Activity reservations cannot be rescheduled.
-
-### Request body
-
-```json
-{
-  "startAt": "2026-12-10T16:00:00+01:00",
-  "endAt": "2026-12-10T17:00:00+01:00"
-}
-```
-
-### Response codes
-
-- `200 OK` - Reservation successfully updated.
-- `400 Bad Request` - Invalid request.
-- `401 Unauthorized` - Authentication required.
-- `403 Forbidden` - Access denied.
-- `404 Not Found` - Reservation does not exist.
-- `409 Conflict` - Requested time slot is unavailable or reservation cannot be rescheduled.
-
-## 6. Check court availability
-
-**GET** `/v1/reservations/courts/{courtId}/availability`
-
-### Query parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| date | Date | Yes | Requested date |
-
-### Example
-
-```http
-GET /v1/reservations/courts/12/availability?date=2026-12-10
-```
-
-### Example response
-
-```json
-{
-  "courtId": 12,
-  "facilityId": 3,
-  "date": "2026-12-10",
-  "availableSlots": [
-    {
-      "startAt": "2026-12-10T08:00:00+01:00",
-      "endAt": "2026-12-10T10:00:00+01:00"
-    },
-    {
-      "startAt": "2026-12-10T14:00:00+01:00",
-      "endAt": "2026-12-10T16:00:00+01:00"
-    }
-  ]
-}
-```
-
-### Response codes
-
-- `200 OK` - Available time slots retrieved.
-- `400 Bad Request` - Invalid date.
-- `404 Not Found` - Court does not exist.
-
-## 7. Check activity availability
-
-**GET** `/v1/reservations/activities/{activityId}/availability`
-
-### Example response
-
-```json
-{
-  "activityId": 5,
-  "capacity": 20,
-  "reservedSpots": 14,
-  "availableSpots": 6,
-  "available": true
-}
-```
-
-### Response codes
-
-- `200 OK` - Activity availability retrieved.
-- `404 Not Found` - Activity does not exist.
-
-## Reservation types
-
-| Type | Description |
-|------|-------------|
-| COURT | Reservation of a specific court for a selected time slot |
-| ACTIVITY | Reservation of a participant spot in a scheduled activity |
-
-## Reservation statuses
-
-| Status | Description |
-|--------|-------------|
-| CONFIRMED | Reservation is active |
-| CANCELLED | Reservation has been cancelled |
-| COMPLETED | Reservation has been completed |
-
-## Business rules
-
-- A reservation must reference either a court or an activity, but not both.
-- A court belongs to a facility.
-- Courts must not have overlapping reservations.
-- Court reservations must respect facility opening hours and court availability.
-- Courts hosting scheduled activities must not be available for individual reservations during those activities.
-- Activity reservations must not exceed the activity capacity.
-- A user cannot register for the same activity more than once.
-- Reservations cannot be created for past time slots.
-- The reservation end time must be after its start time.
-- Users can only manage their own reservations.
-- Availability must be checked again when creating or rescheduling a reservation.
-- Cancelled reservations do not affect availability.
-
-## Microservice dependencies
-
-| Service | Purpose |
-|---------|---------|
-| Facility Service | Retrieve facility information and opening hours |
-| Court Service | Validate courts and retrieve court information |
-| Activity Service | Retrieve activity schedules and capacity |
-| User Service | Retrieve user information when required |
-
-Communication between microservices is performed through REST APIs using MicroProfile REST Client.
-
-Each microservice manages its own data independently.
-
-## Authentication
-
-The service uses JWT Bearer authentication for protected endpoints.
-
-```http
-Authorization: Bearer <access_token>
-```
+# SportHub – Reservation Service
+SportHub is a microservice-based platform for finding sports facilities, booking sports spaces and joining scheduled activities. The Reservation Service manages the reservation lifecycle and checks availability and activity capacity.
+
+## Features
+
+- Create, retrieve, cancel and reschedule space reservations.
+- Register for scheduled activities and check remaining capacity.
+- List user reservations with filtering and pagination.
+- Check space availability against opening hours, slot duration, existing reservations and scheduled activities.
+- Reject conflicting space bookings, duplicate active activity registrations and bookings above the activity capacity.
+- Store reservations and their statuses in PostgreSQL.
 
 ## Project structure
 
 ```text
 reservation-service/
-├── pom.xml
-├── reservation-api/
-│   ├── pom.xml
-│   └── src/
-├── reservation-services/
-│   ├── pom.xml
-│   └── src/
-├── reservation-persistence/
-│   ├── pom.xml
-│   └── src/
-├── Dockerfile
+├── reservation-api/          # REST endpoints, OpenAPI, DTOs, REST tests
+├── reservation-services/     # CDI business logic, transactions, unit tests
+├── reservation-persistence/  # DAO, JPA entities, mapper, Panache, Liquibase
+├── deployment/
+│   └── docker-compose.yml    # Local PostgreSQL
+├── .github/workflows/       # CI workflows
+├── pom.xml                  # Parent Maven configuration
 ├── README.md
-└── .github/
-    └── workflows/
+├── ADR-001.md
+└── C4-context.md
 ```
+
+Module dependencies: `reservation-api → reservation-services → reservation-persistence`.
+
+## Getting started
+
+Requirements: JDK matching the parent `pom.xml`, Docker with Docker Compose, and Git. The Maven Wrapper is included, so a separate Maven installation is not required.
+
+Run the following commands from the repository root (Windows PowerShell):
+
+```powershell
+docker compose -f deployment/docker-compose.yml up -d
+.\mvnw.cmd clean install -DskipTests
+.\mvnw.cmd -pl reservation-api quarkus:dev
+```
+
+On Linux/macOS, replace `.\mvnw.cmd` with `./mvnw`.
+
+Local application: `http://localhost:8080` (default Quarkus port).
+
+The local PostgreSQL database is `reservations`, exposed on `localhost:5433`. Liquibase applies database migrations at startup; Hibernate validates the schema. The Docker volume preserves data across container restarts. Database credentials must match the local Compose and application configurations; development credentials must not be used in production.
+
+To stop the development database without deleting its data:
+
+```powershell
+docker compose -f deployment/docker-compose.yml down
+```
+
+## REST API
+
+The paths below match the current REST tests. A versioned API prefix may be introduced separately. Refer to the OpenAPI specification in `reservation-api` for the request and response schemas.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/reservations` | Create a space or activity reservation |
+| GET | `/reservations/{id}` | Retrieve a reservation |
+| GET | `/reservations/me` | List a user's reservations |
+| PATCH | `/reservations/{id}` | Reschedule a space reservation |
+| DELETE | `/reservations/{id}` | Cancel a reservation |
+| GET | `/reservations/spaces/{spaceId}/availability?date=YYYY-MM-DD` | Check available time slots |
+| GET | `/reservations/activities/{activityId}/availability` | Check remaining capacity |
+
+Reservation types: `SPACE`, `ACTIVITY`. Reservation statuses: `CONFIRMED`, `CANCELLED`, `COMPLETED`. Activity reservation times are taken from the activity schedule. Cancelled reservations are retained for history.
+
+## Build and test
+
+Run the full build and test suite:
+
+```powershell
+.\mvnw.cmd clean verify
+```
+
+Run business logic unit tests only:
+
+```powershell
+.\mvnw.cmd -pl reservation-services -am test
+```
+
+- `ReservationServiceTest`: JUnit and Mockito tests of CDI business logic, with a mocked DAO.
+- `ReservationResourceTest`: Quarkus and RestAssured HTTP tests using JPA and PostgreSQL, with activity data mocked.
+
+REST tests require Docker and an isolated test database (Quarkus Dev Services). They clear reservation data before each test; never point the test profile at a development or production database.
 
 ## Technologies
 
-- Java
-- Quarkus
-- Jakarta REST
-- Jakarta CDI
-- Jakarta Persistence (JPA)
-- Jakarta Transactions (JTA)
-- MicroProfile REST Client
-- OpenAPI
-- PostgreSQL
-- Liquibase
-- Maven
-- Docker
-- Kubernetes
-- GitHub Actions
+Java · Quarkus · Jakarta REST/CDI/JPA/JTA · Hibernate ORM with Panache · OpenAPI · PostgreSQL · Liquibase · Maven · JUnit · Mockito · RestAssured · Docker
