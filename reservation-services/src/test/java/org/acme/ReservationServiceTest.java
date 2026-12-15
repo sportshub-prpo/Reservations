@@ -77,9 +77,10 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertEquals(reservation, service.getReservation(1L, 1L));
         verify(persistence).findById(1L);
+        verify(persistence, never()).findAll();
+        verify(persistence, never()).update(any());
     }
     @Test
     void testGetNonExistingReservation() {
@@ -93,6 +94,7 @@ public class ReservationServiceTest {
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
         assertThrows(ResourceNotFoundException.class, () -> service.getReservation(1L, 1L));
         verify(persistence, never()).findAll();
+        verify(persistence, never()).update(any());
     }
     @Test
     void testGetReservationWithInvalidId() {
@@ -109,16 +111,17 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDateTime.now().minusDays(1);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         when(persistence.update(reservation)).thenReturn(true);
         Reservation result = service.getReservation(1L, 1L);
         assertEquals(ReservationStatus.COMPLETED, result.getStatus());
         verify(persistence).update(reservation);
+        verify(persistence, never()).findAll();
     }
     // ==================== GET MY RESERVATIONS ====================
     @Test
     void testGetMyReservationsEmpty() {
         when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findByUserId(1L)).thenReturn(List.of());
         assertEquals(List.of(), service.getMyReservations(1L, null, null, null, null));
     }
     @Test
@@ -128,8 +131,10 @@ public class ReservationServiceTest {
         Reservation reservation2 = createActivityReservation(2L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         Reservation reservation3 = createSpaceReservation(3L, 2L, 2L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findAll()).thenReturn(List.of(reservation3, reservation2, reservation1));
+        when(persistence.findByUserId(1L)).thenReturn(List.of(reservation2, reservation1));
         List<Reservation> result = service.getMyReservations(1L, null, null, null, null);
         assertEquals(List.of(reservation1, reservation2), result);
+        verify(persistence).findByUserId(1L);
     }
     @Test
     void testGetMyReservationsFilterByType() {
@@ -137,6 +142,7 @@ public class ReservationServiceTest {
         Reservation reservation1 = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         Reservation reservation2 = createActivityReservation(2L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findAll()).thenReturn(List.of(reservation1, reservation2));
+        when(persistence.findByUserId(1L)).thenReturn(List.of(reservation1, reservation2));
         List<Reservation> result = service.getMyReservations(1L, ReservationType.SPACE, null, null, null);
         assertEquals(List.of(reservation1), result);
     }
@@ -146,6 +152,7 @@ public class ReservationServiceTest {
         Reservation reservation1 = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         Reservation reservation2 = createSpaceReservation(2L, 1L, 2L, startAt, startAt.plusHours(1), ReservationStatus.CANCELLED);
         when(persistence.findAll()).thenReturn(List.of(reservation1, reservation2));
+        when(persistence.findByUserId(1L)).thenReturn(List.of(reservation1, reservation2));
         List<Reservation> result = service.getMyReservations(1L, null, ReservationStatus.CANCELLED, null, null);
         assertEquals(List.of(reservation2), result);
     }
@@ -156,6 +163,7 @@ public class ReservationServiceTest {
         Reservation reservation2 = createSpaceReservation(2L, 1L, 2L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         Reservation reservation3 = createSpaceReservation(3L, 1L, 3L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findAll()).thenReturn(List.of(reservation3, reservation1, reservation2));
+        when(persistence.findByUserId(1L)).thenReturn(List.of(reservation3, reservation1, reservation2));
         List<Reservation> result = service.getMyReservations(1L, null, null, 1, 1);
         assertEquals(List.of(reservation2), result);
     }
@@ -173,7 +181,7 @@ public class ReservationServiceTest {
         LocalDateTime startAt = date.atTime(10, 0);
         LocalDateTime endAt = date.atTime(11, 0);
         mockSpace(1L, date);
-        when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of());
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         when(persistence.save(any(Reservation.class))).thenAnswer(invocation -> {
             Reservation reservation = invocation.getArgument(0);
@@ -198,7 +206,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = date.atTime(11, 0);
         Reservation existing = createSpaceReservation(1L, 2L, 1L, startAt, endAt, ReservationStatus.CONFIRMED);
         mockSpace(1L, date);
-        when(persistence.findAll()).thenReturn(List.of(existing));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(existing));
         assertThrows(ReservationConflictException.class, () -> service.createSpaceReservation(1L, 1L, startAt, endAt));
         verify(persistence, never()).save(any());
     }
@@ -208,7 +216,7 @@ public class ReservationServiceTest {
         LocalDateTime startAt = date.atTime(10, 0);
         LocalDateTime endAt = date.atTime(11, 0);
         mockSpace(1L, date);
-        when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of());
         when(activityService.getScheduledActivityIds()).thenReturn(List.of(1L));
         when(activityService.getActivitySpaceId(1L)).thenReturn(1L);
         when(activityService.getActivityStartAt(1L)).thenReturn(startAt);
@@ -223,7 +231,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = date.atTime(11, 0);
         Reservation cancelled = createSpaceReservation(1L, 2L, 1L, startAt, endAt, ReservationStatus.CANCELLED);
         mockSpace(1L, date);
-        when(persistence.findAll()).thenReturn(List.of(cancelled));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(cancelled));
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         when(persistence.save(any(Reservation.class))).thenAnswer(invocation -> invocation.getArgument(0));
         Reservation result = service.createSpaceReservation(1L, 1L, startAt, endAt);
@@ -237,7 +245,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = date.atTime(12, 0);
         Reservation existing = createSpaceReservation(1L, 2L, 1L, date.atTime(10, 0), startAt, ReservationStatus.CONFIRMED);
         mockSpace(1L, date);
-        when(persistence.findAll()).thenReturn(List.of(existing));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(existing));
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         when(persistence.save(any(Reservation.class))).thenAnswer(invocation -> invocation.getArgument(0));
         Reservation result = service.createSpaceReservation(1L, 1L, startAt, endAt);
@@ -296,7 +304,7 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         LocalDateTime endAt = startAt.plusHours(2);
         mockActivity(1L, 20, startAt, endAt);
-        when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findByActivityId(1L)).thenReturn(List.of());
         when(persistence.save(any(Reservation.class))).thenAnswer(invocation -> {
             Reservation reservation = invocation.getArgument(0);
             reservation.setId(1L);
@@ -318,7 +326,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = startAt.plusHours(2);
         Reservation existing = createActivityReservation(1L, 2L, 1L, startAt, endAt, ReservationStatus.CONFIRMED);
         mockActivity(1L, 1, startAt, endAt);
-        when(persistence.findAll()).thenReturn(List.of(existing));
+        when(persistence.findByActivityId(1L)).thenReturn(List.of(existing));
         assertThrows(ReservationConflictException.class, () -> service.createActivityReservation(1L, 1L));
         verify(persistence, never()).save(any());
     }
@@ -328,7 +336,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = startAt.plusHours(2);
         Reservation existing = createActivityReservation(1L, 1L, 1L, startAt, endAt, ReservationStatus.CONFIRMED);
         mockActivity(1L, 20, startAt, endAt);
-        when(persistence.findAll()).thenReturn(List.of(existing));
+        when(persistence.findByActivityId(1L)).thenReturn(List.of(existing));
         assertThrows(ReservationConflictException.class, () -> service.createActivityReservation(1L, 1L));
         verify(persistence, never()).save(any());
     }
@@ -338,7 +346,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = startAt.plusHours(2);
         Reservation cancelled = createActivityReservation(1L, 1L, 1L, startAt, endAt, ReservationStatus.CANCELLED);
         mockActivity(1L, 1, startAt, endAt);
-        when(persistence.findAll()).thenReturn(List.of(cancelled));
+        when(persistence.findByActivityId(1L)).thenReturn(List.of(cancelled));
         when(persistence.save(any(Reservation.class))).thenAnswer(invocation -> invocation.getArgument(0));
         Reservation result = service.createActivityReservation(1L, 1L);
         assertEquals(ReservationStatus.CONFIRMED, result.getStatus());
@@ -363,7 +371,6 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         when(persistence.update(reservation)).thenReturn(true);
         service.cancelReservation(1L, 1L);
         assertEquals(ReservationStatus.CANCELLED, reservation.getStatus());
@@ -374,7 +381,6 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CANCELLED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertDoesNotThrow(() -> service.cancelReservation(1L, 1L));
         assertEquals(ReservationStatus.CANCELLED, reservation.getStatus());
         verify(persistence, never()).update(any());
@@ -384,7 +390,6 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDateTime.now().minusDays(1);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.COMPLETED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertThrows(ReservationConflictException.class, () -> service.cancelReservation(1L, 1L));
         verify(persistence, never()).update(any());
     }
@@ -394,7 +399,6 @@ public class ReservationServiceTest {
         LocalDateTime endAt = LocalDateTime.now().plusHours(1);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, endAt, ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertThrows(ReservationConflictException.class, () -> service.cancelReservation(1L, 1L));
         verify(persistence, never()).update(any());
     }
@@ -412,7 +416,7 @@ public class ReservationServiceTest {
         LocalDateTime newStartAt = date.atTime(11, 0);
         LocalDateTime newEndAt = date.atTime(12, 0);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(reservation));
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         when(persistence.update(reservation)).thenReturn(true);
         mockSpace(1L, date);
@@ -430,7 +434,7 @@ public class ReservationServiceTest {
         LocalDateTime endAt = date.atTime(11, 0);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, endAt, ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(reservation));
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         when(persistence.update(reservation)).thenReturn(true);
         mockSpace(1L, date);
@@ -445,7 +449,7 @@ public class ReservationServiceTest {
         Reservation reservation1 = createSpaceReservation(1L, 1L, 1L, date.atTime(10, 0), date.atTime(11, 0), ReservationStatus.CONFIRMED);
         Reservation reservation2 = createSpaceReservation(2L, 2L, 1L, date.atTime(11, 0), date.atTime(12, 0), ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation1));
-        when(persistence.findAll()).thenReturn(List.of(reservation1, reservation2));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(reservation1, reservation2));
         mockSpace(1L, date);
         assertThrows(ReservationConflictException.class, () -> service.updateReservation(1L, date.atTime(11, 0), date.atTime(12, 0), 1L));
         assertEquals(date.atTime(10, 0), reservation1.getStartAt());
@@ -457,7 +461,6 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         Reservation reservation = createActivityReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertThrows(ReservationConflictException.class, () -> service.updateReservation(1L, startAt.plusHours(2), startAt.plusHours(3), 1L));
         verify(persistence, never()).update(any());
     }
@@ -466,7 +469,6 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CANCELLED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertThrows(ReservationConflictException.class, () -> service.updateReservation(1L, startAt.plusHours(2), startAt.plusHours(3), 1L));
         verify(persistence, never()).update(any());
     }
@@ -476,7 +478,6 @@ public class ReservationServiceTest {
         LocalDateTime endAt = LocalDateTime.now().plusHours(1);
         Reservation reservation = createSpaceReservation(1L, 1L, 1L, startAt, endAt, ReservationStatus.CONFIRMED);
         when(persistence.findById(1L)).thenReturn(Optional.of(reservation));
-        when(persistence.findAll()).thenReturn(List.of(reservation));
         assertThrows(ReservationConflictException.class, () -> service.updateReservation(1L, endAt.plusHours(1), endAt.plusHours(2), 1L));
         verify(persistence, never()).update(any());
     }
@@ -487,7 +488,7 @@ public class ReservationServiceTest {
         when(spaceService.getOpeningTime(1L, date)).thenReturn(LocalTime.of(8, 0));
         when(spaceService.getClosingTime(1L, date)).thenReturn(LocalTime.of(11, 0));
         when(spaceService.getSlotDurationMinutes(1L)).thenReturn(60);
-        when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of());
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         Map<String, Object> result = service.getSpaceAvailability(1L, date);
         List<Map<String, LocalDateTime>> expected = List.of(
@@ -506,7 +507,7 @@ public class ReservationServiceTest {
         when(spaceService.getOpeningTime(1L, date)).thenReturn(LocalTime.of(8, 0));
         when(spaceService.getClosingTime(1L, date)).thenReturn(LocalTime.of(11, 0));
         when(spaceService.getSlotDurationMinutes(1L)).thenReturn(60);
-        when(persistence.findAll()).thenReturn(List.of(reservation));
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of(reservation));
         when(activityService.getScheduledActivityIds()).thenReturn(List.of(1L));
         when(activityService.getActivitySpaceId(1L)).thenReturn(1L);
         when(activityService.getActivityStartAt(1L)).thenReturn(date.atTime(9, 0));
@@ -523,7 +524,7 @@ public class ReservationServiceTest {
         when(spaceService.getOpeningTime(1L, date)).thenReturn(LocalTime.of(8, 0));
         when(spaceService.getClosingTime(1L, date)).thenReturn(LocalTime.of(9, 0));
         when(spaceService.getSlotDurationMinutes(1L)).thenReturn(60);
-        when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findBySpaceId(1L)).thenReturn(List.of());
         when(activityService.getScheduledActivityIds()).thenReturn(List.of(2L));
         when(activityService.getActivitySpaceId(2L)).thenReturn(null);
         Map<String, Object> result = service.getSpaceAvailability(1L, date);
@@ -543,10 +544,9 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDate.now().plusDays(1).atTime(10, 0);
         Reservation reservation1 = createActivityReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         Reservation reservation2 = createActivityReservation(2L, 2L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CANCELLED);
-        Reservation reservation3 = createActivityReservation(3L, 3L, 2L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(activityService.getActivityCapacity(1L)).thenReturn(20);
         when(activityService.getActivityStartAt(1L)).thenReturn(startAt);
-        when(persistence.findAll()).thenReturn(List.of(reservation1, reservation2, reservation3));
+        when(persistence.findByActivityId(1L)).thenReturn(List.of(reservation1, reservation2));
         Map<String, Object> result = service.getActivityAvailability(1L);
         assertEquals(1L, result.get("activityId"));
         assertEquals(20, result.get("capacity"));
@@ -560,7 +560,7 @@ public class ReservationServiceTest {
         Reservation reservation = createActivityReservation(1L, 1L, 1L, startAt, startAt.plusHours(1), ReservationStatus.CONFIRMED);
         when(activityService.getActivityCapacity(1L)).thenReturn(1);
         when(activityService.getActivityStartAt(1L)).thenReturn(startAt);
-        when(persistence.findAll()).thenReturn(List.of(reservation));
+        when(persistence.findByActivityId(1L)).thenReturn(List.of(reservation));
         Map<String, Object> result = service.getActivityAvailability(1L);
         assertEquals(0L, result.get("availableSpots"));
         assertEquals(false, result.get("available"));
@@ -570,7 +570,7 @@ public class ReservationServiceTest {
         LocalDateTime startAt = LocalDateTime.now().minusHours(1);
         when(activityService.getActivityCapacity(1L)).thenReturn(20);
         when(activityService.getActivityStartAt(1L)).thenReturn(startAt);
-        when(persistence.findAll()).thenReturn(List.of());
+        when(persistence.findByActivityId(1L)).thenReturn(List.of());
         Map<String, Object> result = service.getActivityAvailability(1L);
         assertEquals(20L, result.get("availableSpots"));
         assertEquals(false, result.get("available"));

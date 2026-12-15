@@ -2,9 +2,12 @@ package org.acme;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.when;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.InjectMock;
 import io.restassured.http.ContentType;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.acme.exception.custom.ResourceNotFoundException;
@@ -18,8 +21,13 @@ public class ReservationResourceTest {
     private static final String BASE_PATH = "/reservations";
     @InjectMock
     ActivityService activityService;
+    @Inject
+    EntityManager em;
     @BeforeEach
     void setUp() {
+        QuarkusTransaction.requiringNew().run(() -> {
+            em.createQuery("DELETE FROM ReservationEntity").executeUpdate();
+        });
         LocalDate date = LocalDate.now().plusDays(20);
         when(activityService.getScheduledActivityIds()).thenReturn(List.of(1L, 2L));
         when(activityService.getActivitySpaceId(1L)).thenReturn(1L);
