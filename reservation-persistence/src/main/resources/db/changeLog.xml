@@ -6,14 +6,14 @@
     http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
     <changeSet id="1" author="sporthub">
         <createTable tableName="reservation">
-            <column name="id" type="BIGINT" autoIncrement="true">
+            <column name="id" type="UUID">
                 <constraints primaryKey="true" nullable="false"/>
             </column>
-            <column name="user_id" type="BIGINT">
+            <column name="user_id" type="UUID">
                 <constraints nullable="false"/>
             </column>
-            <column name="space_id" type="BIGINT"/>
-            <column name="activity_id" type="BIGINT"/>
+            <column name="space_id" type="UUID"/>
+            <column name="activity_id" type="UUID"/>
             <column name="type" type="VARCHAR(20)">
                 <constraints nullable="false"/>
             </column>
