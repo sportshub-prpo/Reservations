@@ -8,6 +8,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import si.sporthub.reservation.services.ActivityService;
@@ -19,6 +20,7 @@ import si.sporthub.reservation.persistence.model.ReservationType;
 import si.sporthub.reservation.persistence.model.ReservationStatus;
 import si.sporthub.reservation.services.exception.custom.ResourceNotFoundException;
 import si.sporthub.reservation.services.exception.custom.ReservationConflictException;
+import si.sporthub.reservation.services.model.SpaceDetails;
 import si.sporthub.reservation.persistence.persistence.ReservationDao;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +41,7 @@ public class ReservationServiceTest {
     private static final UUID SPACE_3 = UUID.fromString("00000003-0000-8000-8000-000000000003");
     private static final UUID ACTIVITY_1 = UUID.fromString("00000004-0000-8000-8000-000000000001");
     private static final UUID ACTIVITY_2 = UUID.fromString("00000004-0000-8000-8000-000000000002");
+    private static final UUID FACILITY_ID = UUID.fromString("00000005-0000-8000-8000-000000000002");
 
     @Mock
     ReservationDao persistence;
@@ -77,11 +80,27 @@ public class ReservationServiceTest {
         reservation.setCreatedAt(startAt.minusDays(1));
         return reservation;
     }
+
     private void mockSpace(UUID spaceId, LocalDate date) {
-        when(spaceService.getOpeningTime(spaceId, date)).thenReturn(LocalTime.of(8, 0));
-        when(spaceService.getClosingTime(spaceId, date)).thenReturn(LocalTime.of(22, 0));
-        when(spaceService.getSlotDurationMinutes(spaceId)).thenReturn(60);
+        mockSpace(spaceId, date, LocalTime.of(22, 0), 60);
     }
+
+    private void mockSpace(UUID spaceId, LocalDate date, LocalTime closingTime, int slotMinutes) {
+        var hours = new SpaceDetails.OpeningHours(
+                date.getDayOfWeek(), LocalTime.of(8, 0), closingTime);
+        var space = new SpaceDetails(spaceId, FACILITY_ID, slotMinutes, Set.of(hours));
+
+        when(spaceService.getSpace(spaceId)).thenReturn(space);
+        when(spaceService.getOpeningHours(space, date)).thenReturn(Optional.of(hours));
+    }
+
+    private void mockClosedSpace(LocalDate date) {
+        var space = new SpaceDetails(SPACE_1, FACILITY_ID, 60, Set.of());
+
+        when(spaceService.getSpace(SPACE_1)).thenReturn(space);
+        when(spaceService.getOpeningHours(space, date)).thenReturn(Optional.empty());
+    }
+
     private void mockActivity(UUID activityId, int capacity, LocalDateTime startAt, LocalDateTime endAt) {
         when(activityService.getActivityCapacity(activityId)).thenReturn(capacity);
         when(activityService.getActivityStartAt(activityId)).thenReturn(startAt);
@@ -294,10 +313,18 @@ public class ReservationServiceTest {
         LocalDate date = LocalDate.now().plusDays(1);
         LocalDateTime startAt = date.atTime(6, 0);
         LocalDateTime endAt = date.atTime(7, 0);
-        when(spaceService.getOpeningTime(SPACE_1, date)).thenReturn(LocalTime.of(8, 0));
-        when(spaceService.getClosingTime(SPACE_1, date)).thenReturn(LocalTime.of(22, 0));
+        mockSpace(SPACE_1, date);
         assertThrows(InvalidReservationException.class, () -> service.createSpaceReservation(USER_1, SPACE_1, startAt, endAt));
         verifyNoInteractions(persistence);
+    }
+    @Test
+    void testCreateSpaceReservationWhenClosed() {
+        LocalDate date = LocalDate.now().plusDays(1);
+        mockClosedSpace(date);
+
+        assertThrows(InvalidReservationException.class,
+                () -> service.createSpaceReservation(USER_1, SPACE_1, date.atTime(10, 0), date.atTime(11, 0)));
+        verifyNoInteractions(persistence, activityService);
     }
     @Test
     void testCreateSpaceReservationInvalidStartTime() {
@@ -504,28 +531,35 @@ public class ReservationServiceTest {
     @Test
     void testGetSpaceAvailability() {
         LocalDate date = LocalDate.now().plusDays(1);
-        when(spaceService.getOpeningTime(SPACE_1, date)).thenReturn(LocalTime.of(8, 0));
-        when(spaceService.getClosingTime(SPACE_1, date)).thenReturn(LocalTime.of(11, 0));
-        when(spaceService.getSlotDurationMinutes(SPACE_1)).thenReturn(60);
+        mockSpace(SPACE_1, date, LocalTime.of(9, 30), 30);
         when(persistence.findBySpaceId(SPACE_1)).thenReturn(List.of());
         when(activityService.getScheduledActivityIds()).thenReturn(List.of());
         Map<String, Object> result = service.getSpaceAvailability(SPACE_1, date);
         List<Map<String, LocalDateTime>> expected = List.of(
-                Map.of("startAt", date.atTime(8, 0), "endAt", date.atTime(9, 0)),
-                Map.of("startAt", date.atTime(9, 0), "endAt", date.atTime(10, 0)),
-                Map.of("startAt", date.atTime(10, 0), "endAt", date.atTime(11, 0))
+                Map.of("startAt", date.atTime(8, 0), "endAt", date.atTime(8, 30)),
+                Map.of("startAt", date.atTime(8, 30), "endAt", date.atTime(9, 0)),
+                Map.of("startAt", date.atTime(9, 0), "endAt", date.atTime(9, 30))
         );
         assertEquals(SPACE_1, result.get("spaceId"));
+        assertEquals(FACILITY_ID, result.get("facilityId"));
         assertEquals(date, result.get("date"));
         assertEquals(expected, result.get("availableSlots"));
+    }
+    @Test
+    void testGetSpaceAvailabilityWhenClosed() {
+        LocalDate date = LocalDate.now().plusDays(1);
+        mockClosedSpace(date);
+
+        Map<String, Object> result = service.getSpaceAvailability(SPACE_1, date);
+
+        assertEquals(List.of(), result.get("availableSlots"));
+        verifyNoInteractions(persistence, activityService);
     }
     @Test
     void testGetSpaceAvailabilityWithReservationsAndActivities() {
         LocalDate date = LocalDate.now().plusDays(1);
         Reservation reservation = createSpaceReservation(RESERVATION_1, USER_1, SPACE_1, date.atTime(8, 0), date.atTime(9, 0), ReservationStatus.CONFIRMED);
-        when(spaceService.getOpeningTime(SPACE_1, date)).thenReturn(LocalTime.of(8, 0));
-        when(spaceService.getClosingTime(SPACE_1, date)).thenReturn(LocalTime.of(11, 0));
-        when(spaceService.getSlotDurationMinutes(SPACE_1)).thenReturn(60);
+        mockSpace(SPACE_1, date, LocalTime.of(11, 0), 60);
         when(persistence.findBySpaceId(SPACE_1)).thenReturn(List.of(reservation));
         when(activityService.getScheduledActivityIds()).thenReturn(List.of(ACTIVITY_1));
         when(activityService.getActivitySpaceId(ACTIVITY_1)).thenReturn(SPACE_1);
@@ -540,9 +574,7 @@ public class ReservationServiceTest {
     @Test
     void testGetSpaceAvailabilityWithIndependentActivity() {
         LocalDate date = LocalDate.now().plusDays(1);
-        when(spaceService.getOpeningTime(SPACE_1, date)).thenReturn(LocalTime.of(8, 0));
-        when(spaceService.getClosingTime(SPACE_1, date)).thenReturn(LocalTime.of(9, 0));
-        when(spaceService.getSlotDurationMinutes(SPACE_1)).thenReturn(60);
+        mockSpace(SPACE_1, date, LocalTime.of(9, 0), 60);
         when(persistence.findBySpaceId(SPACE_1)).thenReturn(List.of());
         when(activityService.getScheduledActivityIds()).thenReturn(List.of(ACTIVITY_2));
         when(activityService.getActivitySpaceId(ACTIVITY_2)).thenReturn(null);

@@ -13,11 +13,10 @@ import java.util.*;
 
 import si.sporthub.reservation.persistence.persistence.ReservationDao;
 import jakarta.transaction.Transactional;
+import si.sporthub.reservation.services.model.SpaceDetails;
 
 @ApplicationScoped
 public class ReservationService {
-
-    private static final UUID DEMO_FACILITY_ID = UUID.fromString("00000005-0000-8000-8000-000000000001");
 
     @Inject
     ReservationDao persistence;
@@ -74,10 +73,17 @@ public class ReservationService {
         if (!date.equals(endAt.toLocalDate())) {
             throw new ResourceNotFoundException("Reservation must start and end on the same day");
         }
-        LocalTime openingTime = spaceService.getOpeningTime(spaceId, date);
-        LocalTime closingTime = spaceService.getClosingTime(spaceId, date);
+
+        SpaceDetails space = spaceService.getSpace(spaceId);
+
+        var openingHours = spaceService.getOpeningHours(space, date)
+                .orElseThrow(() -> new InvalidReservationException("Space is closed on this day"));
+
+        LocalTime openingTime = openingHours.openingTime();
+        LocalTime closingTime = openingHours.closingTime();
         LocalTime startTime = startAt.toLocalTime();
         LocalTime endTime = endAt.toLocalTime();
+
         if (startTime.isBefore(openingTime) || endTime.isAfter(closingTime)) {
             throw new InvalidReservationException("Reservation is outside opening hours");
         }
@@ -85,15 +91,24 @@ public class ReservationService {
         if (startTime.getSecond() != 0 || endTime.getSecond() != 0) {
             throw new ResourceNotFoundException("Reservation must use whole minutes");
         }
-        int slotDuration = spaceService.getSlotDurationMinutes(spaceId);
+
+        int slotDuration = getSlotDuration(space);
         long minutesFromOpening = Duration.between(openingTime, startTime).toMinutes();
         long reservationDuration = Duration.between(startAt, endAt).toMinutes();
+
         if (minutesFromOpening % slotDuration != 0) {
             throw new ResourceNotFoundException("Invalid reservation start time");
         }
         if (reservationDuration % slotDuration != 0) {
             throw new ResourceNotFoundException("Invalid reservation duration");
         }
+    }
+
+    private int getSlotDuration(SpaceDetails space) {
+        if (space.slotDuration() == null || space.slotDuration() <= 0) {
+            throw new IllegalStateException("Invalid space slot duration");
+        }
+        return space.slotDuration();
     }
 
 
@@ -118,27 +133,25 @@ public class ReservationService {
         };
     }
 
-    @Transactional
     public Reservation updateReservation(UUID id, Reservation changes, UUID userId) {
         if (changes == null) {
             throw new InvalidReservationException("Request body is required");
         }
 
-        return updateReservation(
-                id,
-                changes.getStartAt(),
-                changes.getEndAt(),
-                userId
-        );
+        return updateReservation(id, changes.getStartAt(), changes.getEndAt(), userId);
     }
 
-    @Transactional
+
     public synchronized Reservation createSpaceReservation(UUID userId, UUID spaceId, LocalDateTime startAt, LocalDateTime endAt) {
         if (userId == null || spaceId == null) {
             throw new ResourceNotFoundException("Invalid user or space ID");
         }
-
         validateSpaceTimeSlot(spaceId, startAt, endAt);
+        return saveSpaceReservation(userId, spaceId, startAt, endAt);
+    }
+
+    @Transactional
+    Reservation saveSpaceReservation(UUID userId, UUID spaceId, LocalDateTime startAt, LocalDateTime endAt) {
         if (!isSpaceAvailable(spaceId, startAt, endAt, null)) {
             throw new ReservationConflictException("Space is not available");
         }
@@ -220,32 +233,42 @@ public class ReservationService {
         }
     }
 
-    @Transactional
+
     public synchronized Reservation updateReservation(UUID id, LocalDateTime startAt, LocalDateTime endAt,UUID userId) {
-        Reservation reservation = getReservation(id,userId);
+
+        Reservation reservation = getReservation(id, userId);
+        validateReservationForUpdate(reservation);
+        validateSpaceTimeSlot(reservation.getSpaceId(), startAt, endAt);
+
+        return saveUpdatedReservation(id, startAt, endAt, userId);
+
+    }
+    private void validateReservationForUpdate(Reservation reservation) {
         if (reservation.getType() != ReservationType.SPACE) {
             throw new ReservationConflictException("Activity reservations cannot be rescheduled");
         }
         if (reservation.getStatus() != ReservationStatus.CONFIRMED) {
             throw new ReservationConflictException("Only confirmed reservations can be updated");
         }
-        if(!reservation.getStartAt().isAfter(LocalDateTime.now())){
+        if (!reservation.getStartAt().isAfter(LocalDateTime.now())) {
             throw new ReservationConflictException("Reservations that have already started cannot be updated");
         }
-
-        validateSpaceTimeSlot(reservation.getSpaceId(), startAt, endAt);
+    }
+    @Transactional
+    Reservation saveUpdatedReservation(UUID id, LocalDateTime startAt, LocalDateTime endAt, UUID userId) {
+        Reservation reservation = getReservation(id, userId);
+        validateReservationForUpdate(reservation);
         if (!isSpaceAvailable(reservation.getSpaceId(), startAt, endAt, id)) {
             throw new ReservationConflictException("Space is not available");
         }
         reservation.setStartAt(startAt);
         reservation.setEndAt(endAt);
-
         if (!persistence.update(reservation)) {
             throw new ResourceNotFoundException("Reservation not found");
         }
-
         return reservation;
     }
+
 
     private long countActivityReservations(UUID activityId) {
         return persistence.findByActivityId(activityId).stream()
@@ -259,6 +282,7 @@ public class ReservationService {
                         r.getStatus() == ReservationStatus.CONFIRMED &&
                         userId.equals(r.getUserId()));
     }
+
 
     @Transactional
     public synchronized Reservation createActivityReservation(UUID userId, UUID activityId) {
@@ -298,30 +322,36 @@ public class ReservationService {
         if (date.isBefore(LocalDate.now())) {
             throw new InvalidReservationException("Date cannot be in the past");
         }
-        LocalTime openingTime = spaceService.getOpeningTime(spaceId, date);
-        LocalTime closingTime = spaceService.getClosingTime(spaceId, date);
 
-        int slotDuration = spaceService.getSlotDurationMinutes(spaceId);
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime startAt = date.atTime(openingTime);
-        LocalDateTime closingAt = date.atTime(closingTime);
+        SpaceDetails space = spaceService.getSpace(spaceId);
+        var openingHours = spaceService.getOpeningHours(space, date);
         List<Map<String, LocalDateTime>> availableSlots = new ArrayList<>();
 
+        if (openingHours.isPresent()) {
 
-        while (!startAt.plusMinutes(slotDuration).isAfter(closingAt)) {
-            LocalDateTime endAt = startAt.plusMinutes(slotDuration);
-            if (!startAt.isBefore(now) &&
-                    isSpaceAvailable(spaceId, startAt, endAt, null)) {
-                availableSlots.add(Map.of(
-                        "startAt", startAt,
-                        "endAt", endAt
-                ));
+            LocalTime openingTime = openingHours.get().openingTime();
+            LocalTime closingTime = openingHours.get().closingTime();
+            int slotDuration = getSlotDuration(space);
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime startAt = date.atTime(openingTime);
+            LocalDateTime closingAt = date.atTime(closingTime);
+
+            while (!startAt.plusMinutes(slotDuration).isAfter(closingAt)) {
+                LocalDateTime endAt = startAt.plusMinutes(slotDuration);
+                if (!startAt.isBefore(now) &&
+                        isSpaceAvailable(spaceId, startAt, endAt, null)) {
+                    availableSlots.add(Map.of(
+                            "startAt", startAt,
+                            "endAt", endAt
+                    ));
+                }
+                startAt = endAt;
             }
-            startAt = endAt;
         }
+
         return Map.of(
                 "spaceId", spaceId,
-                "facilityId", DEMO_FACILITY_ID,
+                "facilityId", space.facilityId(),
                 "date", date,
                 "availableSlots", availableSlots
         );
